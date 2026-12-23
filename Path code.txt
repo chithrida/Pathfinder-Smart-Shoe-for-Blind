@@ -1,0 +1,135 @@
+#include <TinyGPS++.h>
+#include <HardwareSerial.h>
+
+// ===== PIN DEFINITIONS =====
+#define TRIG_PIN 5
+#define ECHO_PIN 18
+#define BUZZER_PIN 19
+#define VIBRATION_PIN 21
+#define BUTTON_PIN 23
+#define RAIN_PIN 34
+
+#define GSM_RX 4
+#define GSM_TX 15
+
+#define GPS_RX 27
+#define GPS_TX 26
+
+// ===== OBJECTS =====
+HardwareSerial sim800(1);
+HardwareSerial gpsSerial(2);
+TinyGPSPlus gps;
+
+// ===== VARIABLES =====
+unsigned long lastUltrasonicCheck = 0;
+const unsigned long interval = 1000;
+
+// ===== DEFAULT LOCATION =====
+String defaultLocation =
+"https://maps.app.goo.gl/Ttkoau5VkNKQ87mG8";
+
+// ===== SETUP =====
+void setup() {
+  Serial.begin(115200);
+
+  sim800.begin(9600, SERIAL_8N1, GSM_RX, GSM_TX);
+  gpsSerial.begin(9600, SERIAL_8N1, GPS_RX, GPS_TX);
+
+  pinMode(TRIG_PIN, OUTPUT);
+  pinMode(ECHO_PIN, INPUT);
+  pinMode(BUZZER_PIN, OUTPUT);
+  pinMode(VIBRATION_PIN, OUTPUT);
+  pinMode(BUTTON_PIN, INPUT_PULLUP);
+  pinMode(RAIN_PIN, INPUT);
+
+  digitalWrite(BUZZER_PIN, LOW);
+  digitalWrite(VIBRATION_PIN, LOW);
+}
+
+// ===== LOOP =====
+void loop() {
+  if (millis() - lastUltrasonicCheck >= interval) {
+    lastUltrasonicCheck = millis();
+    obstacleDetection();
+  }
+
+  rainDetection();
+  readGPS();
+  emergencyButton();
+}
+
+// ===== OBSTACLE DETECTION =====
+void obstacleDetection() {
+  digitalWrite(TRIG_PIN, LOW);
+  delayMicroseconds(5);
+  digitalWrite(TRIG_PIN, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(TRIG_PIN, LOW);
+
+  long duration = pulseIn(ECHO_PIN, HIGH, 40000);
+
+  if (duration == 0) {
+    digitalWrite(BUZZER_PIN, LOW);
+    digitalWrite(VIBRATION_PIN, LOW);
+    return;
+  }
+
+  int distance = duration * 0.034 / 2;
+
+  if (distance <= 60) {
+    digitalWrite(BUZZER_PIN, HIGH);
+    digitalWrite(VIBRATION_PIN, HIGH);
+  } else {
+    digitalWrite(BUZZER_PIN, LOW);
+    digitalWrite(VIBRATION_PIN, LOW);
+  }
+}
+
+// ===== RAIN DETECTION =====
+void rainDetection() {
+  if (digitalRead(RAIN_PIN) == LOW) {
+    digitalWrite(BUZZER_PIN, HIGH);
+    delay(150);
+    digitalWrite(BUZZER_PIN, LOW);
+    delay(150);
+  }
+}
+
+// ===== GPS READ =====
+void readGPS() {
+  while (gpsSerial.available()) {
+    gps.encode(gpsSerial.read());
+  }
+}
+
+// ===== EMERGENCY BUTTON =====
+void emergencyButton() {
+  if (digitalRead(BUTTON_PIN) == LOW) {
+    sendSMS();
+    delay(6000);
+  }
+}
+
+// ===== SEND SMS =====
+void sendSMS() {
+  String msg = "EMERGENCY ALERT!\nBlind Person Needs Help.\n";
+
+  if (gps.location.isValid()) {
+    msg += "Location:\nhttps://share.google/jjgCrMoB1jisLfUfO";
+    msg += String(gps.location.lat(), 6);
+    msg += ",";
+    msg += String(gps.location.lng(), 6);
+  } else {
+    msg += "Default Location:\n";
+    msg += defaultLocation;
+  }
+
+  sim800.println("AT+CMGF=1");
+  delay(1000);
+  sim800.println("AT+CMGS=\"+916374111811\""); // CHANGE NUMBER
+  delay(1000);
+  sim800.print(msg);
+  delay(500);
+  sim800.write(26);
+  delay(3000);
+}
